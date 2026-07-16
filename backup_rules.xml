@@ -1,0 +1,87 @@
+package com.example.ui
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+import com.example.ui.screens.*
+
+@Composable
+fun NeuroFlexAppContent(viewModel: NeuroViewModel) {
+    val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
+    val settings by viewModel.userSettings.collectAsStateWithLifecycle()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NeuroBackground)
+            .drawBehind {
+                // Subtle glowing background orbs to simulate neural fields
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(NeonTeal.copy(alpha = 0.08f), Color.Transparent),
+                        center = Offset(size.width * 0.2f, size.height * 0.15f)
+                    ),
+                    radius = size.width * 0.6f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(CerebralPurple.copy(alpha = 0.08f), Color.Transparent),
+                        center = Offset(size.width * 0.8f, size.height * 0.8f)
+                    ),
+                    radius = size.width * 0.7f
+                )
+            }
+    ) {
+        // Switch between major screen states
+        AnimatedContent(
+            targetState = currentScreen,
+            transitionSpec = {
+                slideInVertically(initialOffsetY = { it / 2 }) + fadeIn() togetherWith
+                slideOutVertically(targetOffsetY = { -it / 2 }) + fadeOut()
+            },
+            label = "ScreenTransition"
+        ) { screen ->
+            when (screen) {
+                Screen.Onboarding -> OnboardingScreen(viewModel)
+                Screen.Dashboard -> DashboardScreen(viewModel)
+                Screen.StroopGame -> StroopGameScreen(viewModel)
+                Screen.Overlay -> PremiumOverlayScreen(viewModel)
+                Screen.Reflection -> ReflectionScreen(viewModel)
+                Screen.HabitChallenge -> HabitChallengeScreen(viewModel)
+                Screen.AICoach -> AICoachScreen(viewModel)
+                Screen.Analytics -> AnalyticsScreen(viewModel)
+                Screen.Settings -> SettingsScreen(viewModel)
+            }
+        }
+    }
+}

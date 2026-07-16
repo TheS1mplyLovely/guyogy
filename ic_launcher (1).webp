@@ -1,0 +1,183 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+import com.example.ui.*
+
+// ==========================================
+// STROOP COLOR-WORD ASSESSMENT SCREEN (Interactive Neuroscience Game)
+// ==========================================
+@Composable
+fun StroopGameScreen(viewModel: NeuroViewModel) {
+    val state by viewModel.stroopState.collectAsStateWithLifecycle()
+    val fatigue by viewModel.digitalFatigueScore.collectAsStateWithLifecycle()
+
+    if (state.questions.isEmpty()) return
+
+    val currentQuestion = state.questions[state.currentQuestionIndex]
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Game Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (state.isCalibration) "Prefrontal Kalibrasyon" else "Yönetici Yenilenme Testi",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextSecondary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Soru ${state.currentQuestionIndex + 1} / 5",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NeonTeal,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        // Active Adaptive Difficulty Alert
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NeuroSurface.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.QueryStats,
+                    contentDescription = "Query Stats",
+                    tint = NeonTeal,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Adaptif Yapay Zeka, yorgunluğa bağlı olarak yüksek derecede uyumsuz uyarıcı üretiyor: %$fatigue",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        // Stroop Central Stimulus Card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.3f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(NeuroSurface)
+                .border(width = 1.dp, color = CerebralPurple.copy(alpha = 0.3f), shape = RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = currentQuestion.word,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 48.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = currentQuestion.textColor
+                    )
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Engelleyici Tepki Gerekli!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                    letterSpacing = 2.sp
+                )
+            }
+        }
+
+        // Instructions Tip
+        Text(
+            text = "METİN RENGİNE DOKUNUN (YAZILI KELİMEYE DEĞİL!)",
+            style = MaterialTheme.typography.bodySmall,
+            color = FatigueOrange,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            letterSpacing = 1.sp
+        )
+
+        // Multiple Choice Grid
+        Column(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val chunkedOptions = currentQuestion.options.chunked(2)
+            chunkedOptions.forEach { rowOptions ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowOptions.forEach { option ->
+                        Button(
+                            onClick = { viewModel.submitStroopAnswer(option) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp)
+                                .testTag("stroop_option_${option.lowercase()}"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NeuroCardSurface,
+                                contentColor = TextPrimary
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, TextMuted.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = option,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

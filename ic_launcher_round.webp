@@ -1,0 +1,127 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+import com.example.ui.*
+
+// ==========================================
+// PREMIUM INTERVENTION OVERLAY SCREEN (Blurred dialog)
+// ==========================================
+@Composable
+fun PremiumOverlayScreen(viewModel: NeuroViewModel) {
+    val activeApp by viewModel.activeMonitoredApp.collectAsStateWithLifecycle()
+    val continuousMinutes by viewModel.continuousUsageMinutes.collectAsStateWithLifecycle()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NeuroBackground.copy(alpha = 0.88f))
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(32.dp))
+                .background(NeuroSurface)
+                .border(width = 1.dp, color = NeonTeal.copy(alpha = 0.3f), shape = RoundedCornerShape(32.dp))
+                .padding(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SelfImprovement,
+                contentDescription = "Focus",
+                tint = NeonTeal,
+                modifier = Modifier.size(72.dp)
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "Bilinçsiz Döngü Algılandı",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "$activeApp uygulamasında aralıksız $continuousMinutes dakikadır otopilotta çalışıyorsunuz.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextSecondary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "Prefrontal korteks yönetici kontrolünü şimdi geri yüklemek ister misiniz?",
+                style = MaterialTheme.typography.bodyMedium,
+                color = FatigueOrange,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Button(
+                onClick = { viewModel.startStroopTest() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .testTag("overlay_30s_challenge_button"),
+                colors = ButtonDefaults.buttonColors(containerColor = NeonTeal, contentColor = NeuroBackground),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text(
+                    text = "30 Saniyelik Mücadeleyi Başlat",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { viewModel.skipChallenge() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, TextMuted)
+            ) {
+                Text(
+                    text = "Yine de kaydırmaya devam et (Yorgunluk riski)",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+}
+

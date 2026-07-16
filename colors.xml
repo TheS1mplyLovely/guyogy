@@ -1,0 +1,207 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+import com.example.ui.*
+
+// ==========================================
+// SETTINGS SCREEN (App Limits & Toggles)
+// ==========================================
+@Composable
+fun SettingsScreen(viewModel: NeuroViewModel) {
+    val settings by viewModel.userSettings.collectAsStateWithLifecycle()
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp)
+            .verticalScroll(scrollState),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { viewModel.navigateTo(Screen.Dashboard) }) {
+                    Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Kalkan Ayarları",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Configuration Options
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = NeuroSurface),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = "YÖNETİCİ GERİ YÜKLEME SERVİSİ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NeonTeal,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Adaptif Yapay Zeka Kaplama Kalkanı", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Text("Bilişsel yorgunluk eşiği aşıldığında otomatik olarak müdahale et.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                        Switch(
+                            checked = settings.isOverlayEnabled,
+                            onCheckedChange = { viewModel.updateSettings(settings.dailyScreenTimeLimitMinutes, settings.selectedApps, it) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = NeonTeal, checkedTrackColor = CerebralPurple)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    Text(
+                        text = "İZLENEN SOSYAL AĞLAR",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NeonTeal,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val apps = listOf("Instagram", "TikTok", "YouTube Shorts", "X / Twitter", "Snapchat")
+                    apps.forEach { app ->
+                        val isChecked = settings.selectedApps.contains(app.substringBefore(" "))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val currentAppsList = settings.selectedApps.split(",").toMutableList()
+                                    val shortName = app.substringBefore(" ")
+                                    if (isChecked) currentAppsList.remove(shortName) else currentAppsList.add(shortName)
+                                    viewModel.updateSettings(
+                                        settings.dailyScreenTimeLimitMinutes,
+                                        currentAppsList.joinToString(","),
+                                        settings.isOverlayEnabled
+                                    )
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = app, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = {
+                                    val currentAppsList = settings.selectedApps.split(",").toMutableList()
+                                    val shortName = app.substringBefore(" ")
+                                    if (it) currentAppsList.add(shortName) else currentAppsList.remove(shortName)
+                                    viewModel.updateSettings(
+                                        settings.dailyScreenTimeLimitMinutes,
+                                        currentAppsList.joinToString(","),
+                                        settings.isOverlayEnabled
+                                    )
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = NeonTeal)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // GELİŞTİRİCİLER CARD
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = NeuroSurface),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, TextMuted.copy(alpha = 0.2f))
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = "GELİŞTİRİCİLER:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NeonTeal,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Ahmet ELİEYİ",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Ayaz Salih BAYRAM",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Button(
+            onClick = { viewModel.navigateTo(Screen.Dashboard) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .testTag("settings_save_button"),
+            colors = ButtonDefaults.buttonColors(containerColor = NeonTeal, contentColor = NeuroBackground),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text(text = "Değişiklikleri Kaydet ve Uygula", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+

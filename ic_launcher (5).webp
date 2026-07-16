@@ -1,0 +1,56 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import com.example.data.NeuroDatabase
+import com.example.data.NeuroRepository
+import com.example.service.NeuroFlexForegroundService
+import com.example.ui.NeuroFlexAppContent
+import com.example.ui.NeuroViewModel
+import com.example.ui.NeuroViewModelFactory
+import com.example.ui.theme.MyApplicationTheme
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        
+        // Enable edge-to-edge system bar layout
+        enableEdgeToEdge()
+
+        // Initialize SQLite Offline Database & Repository
+        val database = NeuroDatabase.getDatabase(applicationContext)
+        val repository = NeuroRepository(database.neuroDao())
+
+        // Initialize VM via Android ViewModel Factory
+        val viewModel: NeuroViewModel by viewModels {
+            NeuroViewModelFactory(application, repository)
+        }
+
+        // Start Foreground Service tracking (Android 14 Special Use compliant)
+        try {
+            NeuroFlexForegroundService.start(this)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        setContent {
+            MyApplicationTheme {
+                NeuroFlexAppContent(viewModel = viewModel)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Stop foreground notification if activity is completely destroyed to save power
+        try {
+            NeuroFlexForegroundService.stop(this)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+}

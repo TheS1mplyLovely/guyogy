@@ -1,0 +1,214 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+import com.example.ui.*
+
+// ==========================================
+// ANALYTICS SCREEN (Canvas Drawings & Heatmaps)
+// ==========================================
+@Composable
+fun AnalyticsScreen(viewModel: NeuroViewModel) {
+    val appScreenTimes by viewModel.appScreenTimes.collectAsStateWithLifecycle()
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp)
+            .verticalScroll(scrollState),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { viewModel.navigateTo(Screen.Dashboard) }) {
+                    Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Yönetici İyileşme Eğilimleri",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Week Trend (Canvas Custom Graph)
+            Text(
+                text = "HAFTALIK DİKKAT UYUMU",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                modifier = Modifier.align(Alignment.Start)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(NeuroSurface)
+                    .padding(16.dp)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val points = listOf(40f, 65f, 50f, 85f, 70f, 90f, 95f)
+                    val widthSpacing = size.width / (points.size - 1)
+                    val heightMax = size.height
+                    
+                    val path = Path()
+                    points.forEachIndexed { idx, pt ->
+                        val x = idx * widthSpacing
+                        val y = heightMax - (pt / 100f * heightMax)
+                        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+
+                    // Draw path with neon teal glow
+                    drawPath(
+                        path = path,
+                        color = NeonTeal,
+                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // Draw points
+                    points.forEachIndexed { idx, pt ->
+                        val x = idx * widthSpacing
+                        val y = heightMax - (pt / 100f * heightMax)
+                        drawCircle(
+                            color = CerebralPurple,
+                            radius = 6.dp.toPx(),
+                            center = Offset(x, y)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Cognitive Fatigue Heatmap (Grid Canvas Layout)
+            Text(
+                text = "AYLIK DİKKAT ISI HARİTASI",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                modifier = Modifier.align(Alignment.Start)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = NeuroSurface),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val days = listOf("P", "S", "Ç", "P", "C", "C", "P")
+                        days.forEach { d ->
+                            Text(
+                                text = d,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(32.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val weeksCount = 4
+                    val daysInWeek = 7
+                    Column {
+                        (0 until weeksCount).forEach { w ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                (0 until daysInWeek).forEach { d ->
+                                    val fatigueIndex = (w * 7 + d) % 5
+                                    val color = when (fatigueIndex) {
+                                        0 -> EnergyGreen
+                                        1 -> EnergyGreen.copy(alpha = 0.5f)
+                                        2 -> FatigueOrange
+                                        3 -> CrisisCoral
+                                        else -> NeonTeal
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(color)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Pasta Grafiği (Pie Chart)
+        ScreenTimePieChart(appScreenTimes = appScreenTimes)
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Button(
+            onClick = { viewModel.navigateTo(Screen.Dashboard) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .testTag("analytics_back_button"),
+            colors = ButtonDefaults.buttonColors(containerColor = NeonTeal, contentColor = NeuroBackground),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text(text = "Kontrol Paneline Dön", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+

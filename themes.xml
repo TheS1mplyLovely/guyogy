@@ -1,0 +1,198 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+import com.example.ui.*
+
+// ==========================================
+// ADAPTIVE HABIT CHALLENGES SCREEN
+// ==========================================
+@Composable
+fun HabitChallengeScreen(viewModel: NeuroViewModel) {
+    val state by viewModel.challengeState.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SelfImprovement,
+                    contentDescription = "Improvement",
+                    tint = NeonTeal,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Nöral Yol Sıfırlama",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(32.dp))
+            Text(
+                text = state.challengeName,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = when {
+                    state.challengeName.contains("Bakış") || state.challengeName.contains("Horizon") -> "Çok uzaktaki bir nesneye bakın. Bu, görsel yollarınızı dar doom-scroll odağından çıkarır ve aktif yüksek frekanslı beta stres dalgalarını anında yatıştırır."
+                    state.challengeName.contains("Solunumu") || state.challengeName.contains("Breathing") -> "4 saniye derin nefes alın, 4 saniye tutun, ardından 8 saniye boyunca yavaşça nefes verin. Bu, aktif prefrontal özdenetimi geri kazanmak için vagal freninizi tetikler."
+                    state.challengeName.contains("Esnemesi") || state.challengeName.contains("Stretch") -> "Ayağa kalkın ve kollarınızı başınızın üzerine doğru uzatın. Statik omurga sıkışmasını hafifletmek, kan birikmesini azaltır ve beyne hızlı oksijen akışını uyarır."
+                    else -> "Gözlerinizi kapatın. Ekran stresini azaltmak için birincil görsel korteksinize tam duyusal dinlenme sağlayın."
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextSecondary,
+                textAlign = TextAlign.Center,
+                lineHeight = 24.sp,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        // Circular Progress / Timer Display
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(200.dp)
+        ) {
+            val sweepAngle = if (state.durationSeconds > 0) {
+                (state.secondsRemaining.toFloat() / state.durationSeconds) * 360f
+            } else {
+                360f
+            }
+
+            Canvas(modifier = Modifier.size(180.dp)) {
+                // Background Track
+                drawCircle(
+                    color = NeuroSurface,
+                    style = Stroke(width = 12.dp.toPx())
+                )
+                // Glowing active ring
+                drawArc(
+                    color = NeonTeal,
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (state.isCompleted) "Bitti!" else "${state.secondsRemaining}s",
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextPrimary
+                )
+                Text(
+                    text = if (state.isCompleted) "Tamamlandı" else if (state.isRunning) "Egzersiz..." else "Duraklatıldı",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Action Buttons
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (state.isCompleted) {
+                Button(
+                    onClick = { viewModel.navigateTo(Screen.Dashboard) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("challenge_done_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = EnergyGreen, contentColor = NeuroBackground),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text(
+                        text = "Tamamla ve Dön",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = { viewModel.pauseOrResumeChallenge() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(56.dp)
+                            .testTag("challenge_pause_resume_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonTeal, contentColor = NeuroBackground),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(
+                            text = if (state.isRunning) "Duraklat" else "Devam Et",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.skipChallenge() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(56.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, TextMuted)
+                    ) {
+                        Text(
+                            text = "Atla",
+                            color = TextPrimary,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

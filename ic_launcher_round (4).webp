@@ -1,0 +1,659 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.*
+import com.example.data.api.GeminiClient
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.*
+
+enum class Screen {
+    Onboarding,
+    Dashboard,
+    StroopGame,
+    Overlay,
+    Reflection,
+    HabitChallenge,
+    AICoach,
+    Analytics,
+    Settings
+}
+
+data class OnboardingState(
+    val currentStep: Int = 0,
+    val scaleAnswers: List<Int> = listOf(3, 3, 3, 3, 3), // Addiction scale answers 1-5
+    val consentGiven: Boolean = false
+)
+
+data class StroopQuestion(
+    val word: String,
+    val textColorName: String,
+    val textColor: Color,
+    val options: List<String>
+)
+
+data class StroopGameState(
+    val isCalibration: Boolean = false,
+    val questions: List<StroopQuestion> = emptyList(),
+    val currentQuestionIndex: Int = 0,
+    val questionStartTime: Long = 0,
+    val answers: List<Long> = emptyList(), // reaction times in ms
+    val correctAnswersCount: Int = 0,
+    val isFinished: Boolean = false
+)
+
+data class HabitChallengeState(
+    val challengeName: String = "",
+    val durationSeconds: Int = 30,
+    val secondsRemaining: Int = 30,
+    val isRunning: Boolean = false,
+    val isCompleted: Boolean = false
+)
+
+class NeuroViewModel(
+    application: Application,
+    private val repository: NeuroRepository
+) : AndroidViewModel(application) {
+
+    // Current Screen Flow
+    private val _currentScreen = MutableStateFlow(Screen.Onboarding)
+    val currentScreen: StateFlow<Screen> = _currentScreen.asStateFlow()
+
+    // Onboarding UI State
+    private val _onboardingState = MutableStateFlow(OnboardingState())
+    val onboardingState: StateFlow<OnboardingState> = _onboardingState.asStateFlow()
+
+    // Settings State
+    val userSettings: StateFlow<UserSettings> = repository.userSettings
+        .map { it ?: UserSettings() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
+
+    // Database Historical Stats
+    val dailyStatsList = repository.allDailyStats.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val reactionTimesList = repository.allReactionTimes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val interventionsList = repository.allInterventions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val challengesList = repository.allChallenges.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Screen Time & Fatigue State (Real-time tracking)
+    private val _todayScreenTimeSeconds = MutableStateFlow(3600L) // start with 60 mins realistic base
+    val todayScreenTimeSeconds: StateFlow<Long> = _todayScreenTimeSeconds.asStateFlow()
+
+    private val _appScreenTimes = MutableStateFlow<Map<String, Long>>(
+        mapOf(
+            "Instagram" to 900L,
+            "TikTok" to 1500L,
+            "YouTube Shorts" to 600L,
+            "X" to 480L,
+            "Diğer" to 1800L
+        )
+    )
+    val appScreenTimes: StateFlow<Map<String, Long>> = _appScreenTimes.asStateFlow()
+
+    private val _continuousUsageMinutes = MutableStateFlow(45L) // continuous minutes in active app
+    val continuousUsageMinutes: StateFlow<Long> = _continuousUsageMinutes.asStateFlow()
+
+    // Stroop Interactive Engine State
+    private val _stroopState = MutableStateFlow(StroopGameState())
+    val stroopState: StateFlow<StroopGameState> = _stroopState.asStateFlow()
+
+    // Active Challenge Engine State
+    private val _challengeState = MutableStateFlow(HabitChallengeState())
+    val challengeState: StateFlow<HabitChallengeState> = _challengeState.asStateFlow()
+    private var timerJob: Job? = null
+
+    // Gemini Insights State
+    private val _geminiInsights = MutableStateFlow("")
+    val geminiInsights: StateFlow<String> = _geminiInsights.asStateFlow()
+
+    private val _isGeminiLoading = MutableStateFlow(false)
+    val isGeminiLoading: StateFlow<Boolean> = _isGeminiLoading.asStateFlow()
+
+    // Active Monitored App
+    private val _activeMonitoredApp = MutableStateFlow<String?>(null)
+    val activeMonitoredApp: StateFlow<String?> = _activeMonitoredApp.asStateFlow()
+
+    // Today's Date String
+    private val todayDateString: String
+        get() = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+
+    // Helper functions for synchronous, race-condition-free scoring
+    private fun calculateCognitiveFlexibility(state: StroopGameState): Int {
+        if (state.answers.isEmpty()) {
+            return 85
+        } else {
+            val accuracy = state.correctAnswersCount.toFloat() / state.answers.size
+            // Base score: 5/5 correct = 85 points base, 4/5 = 68 points, etc.
+            val accuracyBase = accuracy * 85f
+            
+            // Speed modifier: generous mobile-friendly baseline of 1500ms
+            val avgMs = state.answers.average()
+            val speedFactor = ((1500f - avgMs.toFloat()) / 1000f).coerceIn(-1f, 1f)
+            val speedModifier = speedFactor * 15f // +/- 15 points max based on response time
+            
+            // Guaranteed strong results for accurate responses, regardless of slow taps
+            val score = (accuracyBase + 10f + speedModifier).toInt()
+            return score.coerceIn(15, 100)
+        }
+    }
+
+    private fun calculateDigitalFatigue(
+        continuous: Long,
+        stroop: StroopGameState,
+        totalSeconds: Long
+    ): Int {
+        val baseFatigue = (continuous * 1.2f) + (totalSeconds / 3600f * 4f)
+        val fatigueReduction = if (stroop.answers.isNotEmpty()) {
+            val accuracy = stroop.correctAnswersCount.toFloat() / stroop.answers.size
+            val avgTime = stroop.answers.average()
+            // High accuracy reduces digital fatigue significantly (boosts executive recovery)
+            val accReduction = accuracy * 60f
+            // Extra bonus for prompt, focused responses (< 1500ms)
+            val speedReduction = if (avgTime < 1500f) 15f else 0f
+            accReduction + speedReduction
+        } else {
+            0f
+        }
+        val score = (baseFatigue - fatigueReduction).toInt()
+        return score.coerceIn(5, 100)
+    }
+
+    private fun calculateMentalRecovery(
+        continuous: Long,
+        stroop: StroopGameState,
+        totalSeconds: Long
+    ): Int {
+        val fatigue = calculateDigitalFatigue(continuous, stroop, totalSeconds)
+        return (100 - fatigue).coerceIn(0, 100)
+    }
+
+    // Derived Dynamic Flows using central, deterministic calculations
+    val digitalFatigueScore: StateFlow<Int> = combine(
+        _continuousUsageMinutes,
+        _stroopState,
+        _todayScreenTimeSeconds
+    ) { continuous, stroop, totalSeconds ->
+        calculateDigitalFatigue(continuous, stroop, totalSeconds)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 25)
+
+    val mentalRecoveryScore: StateFlow<Int> = digitalFatigueScore.map { fatigue ->
+        (100 - fatigue).coerceIn(0, 100)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 75)
+
+    val cognitiveFlexibilityScore: StateFlow<Int> = _stroopState.map { state ->
+        calculateCognitiveFlexibility(state)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 85)
+
+    init {
+        // Load initial settings and save stats row
+        viewModelScope.launch {
+            val settings = repository.getUserSettings()
+            if (!settings.firstTimeUser) {
+                _currentScreen.value = Screen.Dashboard
+            }
+            saveOrUpdateDailyStats()
+        }
+
+        // Arka plan otomatik ekran gözetimi zamanlayıcısı (Gerçek zamanlı hassas zamanlayıcı)
+        viewModelScope.launch {
+            var lastTickTime = System.currentTimeMillis()
+            var accumulatedMs = 0L
+            var accumulatedContinuousMs = 0L
+            
+            while (true) {
+                delay(200) // Çok hızlı ve hassas tetikleme (200ms)
+                val now = System.currentTimeMillis()
+                val deltaMs = now - lastTickTime
+                lastTickTime = now
+                
+                val activeApp = _activeMonitoredApp.value
+                if (activeApp != null) {
+                    accumulatedMs += deltaMs
+                    
+                    // Eğer ViewModel dışından veya başka bir işlemle sıfırlandıysa senkronize et
+                    if (_continuousUsageMinutes.value == 0L) {
+                        accumulatedContinuousMs = 0L
+                    }
+                    accumulatedContinuousMs += deltaMs
+                    
+                    val secondsToAdd = accumulatedMs / 1000L
+                    if (secondsToAdd > 0) {
+                        accumulatedMs %= 1000L
+                        
+                        _todayScreenTimeSeconds.value += secondsToAdd
+                        
+                        val currentMap = _appScreenTimes.value.toMutableMap()
+                        val currentSeconds = currentMap[activeApp] ?: 0L
+                        currentMap[activeApp] = currentSeconds + secondsToAdd
+                        _appScreenTimes.value = currentMap
+                    }
+                    
+                    val continuousSecondsToAdd = accumulatedContinuousMs / 1000L
+                    if (continuousSecondsToAdd >= 60L) {
+                        val minutesToAdd = continuousSecondsToAdd / 60L
+                        accumulatedContinuousMs %= 60000L
+                        
+                        _continuousUsageMinutes.value += minutesToAdd
+                        saveOrUpdateDailyStats()
+                    }
+                } else {
+                    accumulatedMs = 0L
+                    accumulatedContinuousMs = 0L
+                }
+            }
+        }
+    }
+
+    fun navigateTo(screen: Screen) {
+        _currentScreen.value = screen
+    }
+
+    // ==========================================
+    // ONBOARDING METHODS
+    // ==========================================
+    fun nextOnboardingStep() {
+        val current = _onboardingState.value.currentStep
+        if (current < 3) {
+            _onboardingState.value = _onboardingState.value.copy(currentStep = current + 1)
+        } else {
+            // Finished text onboarding, navigate to Stroop Calibration
+            startStroopTest(isCalibration = true)
+        }
+    }
+
+    fun setScaleAnswer(index: Int, score: Int) {
+        val currentAnswers = _onboardingState.value.scaleAnswers.toMutableList()
+        if (index in currentAnswers.indices) {
+            currentAnswers[index] = score
+            _onboardingState.value = _onboardingState.value.copy(scaleAnswers = currentAnswers)
+        }
+    }
+
+    fun setConsent(given: Boolean) {
+        _onboardingState.value = _onboardingState.value.copy(consentGiven = given)
+    }
+
+    fun finishOnboarding() {
+        viewModelScope.launch {
+            val currentSettings = repository.getUserSettings()
+            repository.insertUserSettings(currentSettings.copy(firstTimeUser = false))
+            _currentScreen.value = Screen.Dashboard
+        }
+    }
+
+    // ==========================================
+    // SIMULATION CONTROLS (Pixel Quality)
+    // ==========================================
+    fun simulateAppUsage(appName: String, minutes: Int) {
+        _activeMonitoredApp.value = appName
+        _continuousUsageMinutes.value += minutes
+        _todayScreenTimeSeconds.value += (minutes * 60)
+        
+        val currentMap = _appScreenTimes.value.toMutableMap()
+        val currentSeconds = currentMap[appName] ?: 0L
+        currentMap[appName] = currentSeconds + (minutes * 60)
+        _appScreenTimes.value = currentMap
+
+        viewModelScope.launch {
+            saveOrUpdateDailyStats()
+        }
+
+        // Adaptive AI trigger: Decide if fatigue score is high enough to show overlay
+        val fatigue = digitalFatigueScore.value
+        if (fatigue >= 65 && userSettings.value.isOverlayEnabled) {
+            _currentScreen.value = Screen.Overlay
+        }
+    }
+
+    fun resetSimulation() {
+        _continuousUsageMinutes.value = 0
+        _todayScreenTimeSeconds.value = 0
+        _activeMonitoredApp.value = null
+        _appScreenTimes.value = mapOf(
+            "Instagram" to 0L,
+            "TikTok" to 0L,
+            "YouTube Shorts" to 0L,
+            "X" to 0L,
+            "Diğer" to 0L
+        )
+        _stroopState.value = StroopGameState()
+        viewModelScope.launch {
+            saveOrUpdateDailyStats()
+        }
+    }
+
+    // ==========================================
+    // STROOP COGNITIVE ENGINE (Adaptive Difficulty)
+    // ==========================================
+    private val colorMap = mapOf(
+        "KIRMIZI" to Color(0xFFFF3B30),
+        "YEŞİL" to Color(0xFF34C759),
+        "MAVİ" to Color(0xFF007AFF),
+        "SARI" to Color(0xFFFFCC00),
+        "TURUNCU" to Color(0xFFFF9500),
+        "MOR" to Color(0xFFAF52DE)
+    )
+
+    fun startStroopTest(isCalibration: Boolean = false) {
+        val fatigue = digitalFatigueScore.value
+        // Adaptive difficulty: high fatigue = 100% incongruent, fast options; low fatigue = some congruent
+        val totalTrials = 5
+        val questions = List(totalTrials) { index ->
+            val colorNames = colorMap.keys.toList()
+            val wordName = colorNames.random()
+            
+            // Incongruent trial is where word text != color of text
+            val isTrialIncongruent = (fatigue > 40) || (index % 2 == 1)
+            val textColorName = if (isTrialIncongruent) {
+                colorNames.filter { it != wordName }.random()
+            } else {
+                wordName
+            }
+
+            StroopQuestion(
+                word = wordName,
+                textColorName = textColorName,
+                textColor = colorMap[textColorName] ?: Color.White,
+                options = colorNames.shuffled()
+            )
+        }
+
+        _stroopState.value = StroopGameState(
+            isCalibration = isCalibration,
+            questions = questions,
+            currentQuestionIndex = 0,
+            questionStartTime = System.currentTimeMillis(),
+            answers = emptyList(),
+            correctAnswersCount = 0,
+            isFinished = false
+        )
+        _currentScreen.value = Screen.StroopGame
+    }
+
+    fun submitStroopAnswer(selectedColorName: String) {
+        val state = _stroopState.value
+        val now = System.currentTimeMillis()
+        val reactionTime = now - state.questionStartTime
+        
+        val currentQuestion = state.questions[state.currentQuestionIndex]
+        val isCorrect = (selectedColorName == currentQuestion.textColorName)
+
+        val newAnswers = state.answers + reactionTime
+        val newCorrectCount = if (isCorrect) state.correctAnswersCount + 1 else state.correctAnswersCount
+        val nextIndex = state.currentQuestionIndex + 1
+
+        viewModelScope.launch {
+            // Save each reaction time record to database
+            repository.insertReactionTime(
+                ReactionTime(
+                    reactionTimeMs = reactionTime,
+                    correct = isCorrect,
+                    difficulty = if (digitalFatigueScore.value > 60) "HARD" else "MEDIUM"
+                )
+            )
+        }
+
+        if (nextIndex < state.questions.size) {
+            _stroopState.value = state.copy(
+                currentQuestionIndex = nextIndex,
+                questionStartTime = System.currentTimeMillis(),
+                answers = newAnswers,
+                correctAnswersCount = newCorrectCount
+            )
+        } else {
+            // Finished!
+            _stroopState.value = state.copy(
+                answers = newAnswers,
+                correctAnswersCount = newCorrectCount,
+                isFinished = true
+            )
+            
+            // Complete session
+            completeStroopSession()
+        }
+    }
+
+    private fun completeStroopSession() {
+        val state = _stroopState.value
+        val accuracy = state.correctAnswersCount.toFloat() / state.questions.size
+        val avgSpeed = state.answers.average().toLong()
+
+        // Reset continuous usage upon high-accuracy Stroop test completion (break loop!)
+        if (accuracy >= 0.8f) {
+            _continuousUsageMinutes.value = 0
+        } else {
+            _continuousUsageMinutes.value = (_continuousUsageMinutes.value - 30).coerceAtLeast(0)
+        }
+
+        viewModelScope.launch {
+            // Update Daily Stats with new recovery metric
+            val currentStats = repository.getDailyStatsForDate(todayDateString)
+            val updatedInterventionCount = if (!state.isCalibration) currentStats.interventionCount + 1 else currentStats.interventionCount
+            
+            // Wait/calculate deterministically to avoid state-flow propagation race conditions
+            val freshRecovery = calculateMentalRecovery(
+                _continuousUsageMinutes.value,
+                state,
+                _todayScreenTimeSeconds.value
+            )
+            val freshCognitiveFlex = calculateCognitiveFlexibility(state)
+            
+            val updatedStats = currentStats.copy(
+                mentalRecoveryScore = freshRecovery,
+                cognitiveFlexibilityScore = freshCognitiveFlex,
+                interventionCount = updatedInterventionCount
+            )
+            repository.insertDailyStats(updatedStats)
+
+            // Save intervention log
+            if (!state.isCalibration) {
+                repository.insertIntervention(
+                    Intervention(
+                        appName = _activeMonitoredApp.value ?: "Unknown Social App",
+                        actionTaken = "Stroop Assessment: ${state.correctAnswersCount}/5 Correct (${avgSpeed}ms)",
+                        success = accuracy >= 0.8
+                    )
+                )
+            }
+
+            if (state.isCalibration) {
+                finishOnboarding()
+            } else {
+                _currentScreen.value = Screen.Reflection
+            }
+        }
+    }
+
+    // ==========================================
+    // CHALLENGE ENGINE
+    // ==========================================
+    val challengeOptions = listOf(
+        Pair("3D Ufka Bakış", 20), // dopamin yollarını sıfırla
+        Pair("Fizyolojik İç Çekme (4-4-8 Solunumu)", 40), // parasempatik sistemi devreye sok
+        Pair("Vagus Siniri Omurga Esnemesi", 60), // somatik gerginliği azalt
+        Pair("Duyusal Dinlenme (Gözler Kapalı)", 40)
+    )
+
+    fun startHabitChallenge() {
+        val option = challengeOptions.random()
+        _challengeState.value = HabitChallengeState(
+            challengeName = option.first,
+            durationSeconds = option.second,
+            secondsRemaining = option.second,
+            isRunning = true,
+            isCompleted = false
+        )
+        _currentScreen.value = Screen.HabitChallenge
+        runChallengeTimer()
+    }
+
+    private fun runChallengeTimer() {
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (_challengeState.value.secondsRemaining > 0 && _challengeState.value.isRunning) {
+                delay(1000)
+                _challengeState.value = _challengeState.value.copy(
+                    secondsRemaining = _challengeState.value.secondsRemaining - 1
+                )
+            }
+            if (_challengeState.value.secondsRemaining == 0) {
+                completeChallenge()
+            }
+        }
+    }
+
+    fun pauseOrResumeChallenge() {
+        val state = _challengeState.value
+        _challengeState.value = state.copy(isRunning = !state.isRunning)
+        if (_challengeState.value.isRunning) {
+            runChallengeTimer()
+        } else {
+            timerJob?.cancel()
+        }
+    }
+
+    fun skipChallenge() {
+        timerJob?.cancel()
+        viewModelScope.launch {
+            repository.insertIntervention(
+                Intervention(
+                    appName = _activeMonitoredApp.value ?: "Bilinmeyen Sosyal Uygulama",
+                    actionTaken = "Yenilenme Mücadelesi Ertelendi",
+                    success = false
+                )
+            )
+        }
+        _currentScreen.value = Screen.Dashboard
+    }
+
+    private fun completeChallenge() {
+        timerJob?.cancel()
+        _challengeState.value = _challengeState.value.copy(isRunning = false, isCompleted = true)
+        
+        // Reset continuous usage completely
+        _continuousUsageMinutes.value = 0
+
+        viewModelScope.launch {
+            // Save challenge completion in DB
+            repository.insertChallenge(
+                Challenge(
+                    name = _challengeState.value.challengeName,
+                    durationSeconds = _challengeState.value.durationSeconds,
+                    completed = true
+                )
+            )
+
+            // Save intervention log
+            repository.insertIntervention(
+                Intervention(
+                    appName = _activeMonitoredApp.value ?: "Sosyal Medya Akışı",
+                    actionTaken = "Mücadele Tamamlandı: ${_challengeState.value.challengeName}",
+                    success = true
+                )
+            )
+
+            // Update today's stats using fresh synchronous scoring calculation
+            val currentStats = repository.getDailyStatsForDate(todayDateString)
+            val freshRecovery = calculateMentalRecovery(
+                _continuousUsageMinutes.value,
+                _stroopState.value,
+                _todayScreenTimeSeconds.value
+            )
+            repository.insertDailyStats(
+                currentStats.copy(
+                    mentalRecoveryScore = freshRecovery,
+                    interventionCount = currentStats.interventionCount + 1
+                )
+            )
+        }
+    }
+
+    // ==========================================
+    // AI COACH (Google Gemini API)
+    // ==========================================
+    fun fetchGeminiInsights() {
+        _isGeminiLoading.value = true
+        _geminiInsights.value = ""
+        viewModelScope.launch {
+            val avgSpeed = if (reactionTimesList.value.isNotEmpty()) {
+                reactionTimesList.value.map { it.reactionTimeMs }.average().toLong()
+            } else {
+                680L
+            }
+            val recentInterventions = interventionsList.value.size
+
+            val result = GeminiClient.generateNeuroInsights(
+                todayScreenTimeMinutes = (_todayScreenTimeSeconds.value / 60).toInt(),
+                mentalRecoveryScore = mentalRecoveryScore.value,
+                cognitiveFlexibilityScore = cognitiveFlexibilityScore.value,
+                stroopAvgReactionTimeMs = avgSpeed,
+                recentInterventionsCount = recentInterventions
+            )
+            _geminiInsights.value = result
+            _isGeminiLoading.value = false
+        }
+    }
+
+    // ==========================================
+    // CORE PERSISTENCE UTILS
+    // ==========================================
+    private suspend fun saveOrUpdateDailyStats() {
+        val currentStats = repository.getDailyStatsForDate(todayDateString)
+        
+        // Calculate fresh scores synchronously to prevent race conditions during updates
+        val freshRecovery = calculateMentalRecovery(
+            _continuousUsageMinutes.value,
+            _stroopState.value,
+            _todayScreenTimeSeconds.value
+        )
+        val freshCognitiveFlex = calculateCognitiveFlexibility(_stroopState.value)
+
+        val updatedStats = currentStats.copy(
+            screenTimeSeconds = _todayScreenTimeSeconds.value,
+            mentalRecoveryScore = freshRecovery,
+            cognitiveFlexibilityScore = freshCognitiveFlex
+        )
+        repository.insertDailyStats(updatedStats)
+    }
+
+    fun updateSettings(limitMinutes: Int, apps: String, overlayEnabled: Boolean) {
+        viewModelScope.launch {
+            val settings = repository.getUserSettings()
+            repository.insertUserSettings(
+                settings.copy(
+                    dailyScreenTimeLimitMinutes = limitMinutes,
+                    selectedApps = apps,
+                    isOverlayEnabled = overlayEnabled
+                )
+            )
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        timerJob?.cancel()
+    }
+}
+
+// ==========================================
+// VIEWMODEL FACTORY PROTOCOL
+// ==========================================
+class NeuroViewModelFactory(
+    private val application: Application,
+    private val repository: NeuroRepository
+) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(NeuroViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return NeuroViewModel(application, repository) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}

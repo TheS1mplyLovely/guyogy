@@ -1,0 +1,447 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+import com.example.ui.*
+
+// ==========================================
+// DASHBOARD SCREEN (Master Overview)
+// ==========================================
+@Composable
+fun DashboardScreen(viewModel: NeuroViewModel) {
+    val screenTimeSeconds by viewModel.todayScreenTimeSeconds.collectAsStateWithLifecycle()
+    val appScreenTimes by viewModel.appScreenTimes.collectAsStateWithLifecycle()
+    val continuousUsage by viewModel.continuousUsageMinutes.collectAsStateWithLifecycle()
+    val fatigueScore by viewModel.digitalFatigueScore.collectAsStateWithLifecycle()
+    val recoveryScore by viewModel.mentalRecoveryScore.collectAsStateWithLifecycle()
+    val flexScore by viewModel.cognitiveFlexibilityScore.collectAsStateWithLifecycle()
+    val recentInterventions by viewModel.interventionsList.collectAsStateWithLifecycle()
+    val activeApp by viewModel.activeMonitoredApp.collectAsStateWithLifecycle()
+
+    val screenTimeMinutes = screenTimeSeconds / 60
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp)
+            .verticalScroll(scrollState)
+    ) {
+        // App Header & Logo
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Psychology,
+                    contentDescription = "NeuroFlex Icon",
+                    tint = NeonTeal,
+                    modifier = Modifier.size(36.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "NeuroFlex",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextPrimary
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(NeuroSurface)
+                    .clickable { viewModel.navigateTo(Screen.Settings) }
+                    .padding(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // active shield indicator
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+            colors = CardDefaults.cardColors(containerColor = CerebralPurple.copy(alpha = 0.15f)),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, CerebralPurple.copy(alpha = 0.3f))
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(EnergyGreen)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = if (activeApp != null) "Kalkan Aktif: $activeApp İzleniyor..." else "Ön Plan Kalkanı Etkin (Pixel Kalitesi)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // CENTRAL DIAL / EXECUTIVE SCREEN TIME RING
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp),
+            colors = CardDefaults.cardColors(containerColor = NeuroSurface),
+            shape = RoundedCornerShape(28.dp),
+            border = BorderStroke(1.dp, TextMuted.copy(alpha = 0.2f))
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "GÜNLÜK BİLİŞSEL YÜK",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(180.dp)
+                ) {
+                    val angleProgress = (recoveryScore.toFloat() / 100f) * 360f
+
+                    Canvas(modifier = Modifier.size(170.dp)) {
+                        drawCircle(
+                            color = NeuroBackground,
+                            style = Stroke(width = 16.dp.toPx())
+                        )
+                        drawArc(
+                            color = if (recoveryScore > 60) EnergyGreen else if (recoveryScore > 30) FatigueOrange else CrisisCoral,
+                            startAngle = -90f,
+                            sweepAngle = angleProgress,
+                            useCenter = false,
+                            style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "$recoveryScore%",
+                            style = MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Yönetici Rezervi",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceAround
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "${screenTimeMinutes}dk",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Text("Ekran Süresi", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    VerticalDivider(modifier = Modifier.width(1.dp).height(32.dp), color = TextMuted)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "${continuousUsage}dk",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (continuousUsage > 30) CrisisCoral else TextPrimary
+                        )
+                        Text("Sürekli Seans", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    VerticalDivider(modifier = Modifier.width(1.dp).height(32.dp), color = TextMuted)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "$flexScore%",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = NeonTeal
+                        )
+                        Text("Beyin Esnekliği", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                }
+            }
+        }
+
+        // QUICK ACTIONS / STIMULATORS
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Card(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { viewModel.startStroopTest() },
+                colors = CardDefaults.cardColors(containerColor = NeuroSurface),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Test",
+                        tint = NeonTeal,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Stroop Testi",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Text("Dopamin yollarını sıfırla", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { viewModel.startHabitChallenge() },
+                colors = CardDefaults.cardColors(containerColor = NeuroSurface),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.SelfImprovement,
+                        contentDescription = "Breath",
+                        tint = CerebralPurple,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Vagus Reset",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Text("30 sn'lik fizyolojik nefes", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+            }
+        }
+
+        // BACKGROUND SCREEN TIME SIMULATOR CONTROLS (Pixel Quality testing overlay)
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp),
+            colors = CardDefaults.cardColors(containerColor = NeuroSurface),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = "BİLİŞSEL ETKİ SİMÜLATÖRÜ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NeonTeal,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Adaptif Yapay Zeka Eşik tetikleyicimizi test etmek için aktif uygulama doom-scroll'unu simüle edin:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val apps = listOf("Instagram", "TikTok", "YouTube")
+                    apps.forEach { app ->
+                        Button(
+                            onClick = { viewModel.simulateAppUsage(app, 20) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .testTag("simulate_${app.lowercase()}"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NeuroCardSurface,
+                                contentColor = TextPrimary
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("+20dk $app", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { viewModel.resetSimulation() },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, TextMuted)
+                ) {
+                    Text("Günlük Ekran Süresi İzleyicisini Sıfırla", color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        // BRAIN PLASTICITY TIMELINE
+        Text(
+            text = "NÖROPLASTİSİTE ZAMAN TÜNELİ",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+
+        val stages = listOf(
+            Triple("Prefrontal Yeniden Yapılanma", "Aktif dinlenme döngüleri yeni nöral yollar oluşturmaya başlıyor.", EnergyGreen),
+            Triple("Dopamin Reseptörü Sıfırlama", "Duyusal korteks ekran gürültüsünü azaltıyor.", CerebralPurple),
+            Triple("Yönetici Ustalığı", "Hızlı karar verme hızı ve güçlü özdenetim.", NeonTeal)
+        )
+
+        stages.forEachIndexed { sIndex, stage ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(stage.third)
+                    )
+                    if (sIndex < stages.size - 1) {
+                    VerticalDivider(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .height(40.dp),
+                            color = TextMuted.copy(alpha = 0.5f)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Column {
+                    Text(
+                        text = stage.first,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = stage.second,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Pasta Grafiği (Pie Chart)
+        ScreenTimePieChart(appScreenTimes = appScreenTimes)
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // NAVIGATION SWITCHER / NAVIGATION DECORATION
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 32.dp),
+            colors = CardDefaults.cardColors(containerColor = NeuroSurface),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceAround
+            ) {
+                val screens = listOf(
+                    Pair(Screen.Dashboard, Icons.Rounded.Dashboard),
+                    Pair(Screen.AICoach, Icons.Rounded.Psychology),
+                    Pair(Screen.Analytics, Icons.Rounded.ShowChart),
+                    Pair(Screen.Settings, Icons.Rounded.Settings)
+                )
+                screens.forEach { s ->
+                    val isSelected = s.first == Screen.Dashboard
+                    IconButton(
+                        onClick = { viewModel.navigateTo(s.first) },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (isSelected) NeonTeal.copy(alpha = 0.15f) else Color.Transparent)
+                    ) {
+                        Icon(
+                            imageVector = s.second,
+                            contentDescription = "Nav Icon",
+                            tint = if (isSelected) NeonTeal else TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
